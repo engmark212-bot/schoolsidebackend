@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>School Platform</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 20px; }
+    #posts { margin-top: 20px; }
+    .post { border: 1px solid #ccc; padding: 10px; margin-bottom: 10px; }
+  </style>
+</head>
+<body>
+  <h1>School Platform</h1>
+
+  <div id="login">
+    <input id="email" placeholder="Email">
+    <input id="password" placeholder="Password" type="password">
+    <input id="apiKey" placeholder="School API Key">
+    <button onclick="login()">Login</button>
+  </div>
+
+  <div id="app" style="display:none;">
+    <h2>Posts</h2>
+    <div id="posts"></div>
+
+    <div id="teacherControls" style="display:none;">
+      <h3>Create Post</h3>
+      <input id="title" placeholder="Title">
+      <textarea id="content" placeholder="Content"></textarea>
+      <input type="file" id="file">
+      <label><input type="checkbox" id="paid"> Paid</label>
+      <input id="price" type="number" placeholder="Price (cents)">
+      <button onclick="createPost()">Post</button>
+    </div>
+  </div>
+
+  <script>
+    let token = null;
+    let role = null;
+    const API = "http://localhost:3000/api";
+
+    async function login() {
+      const email = document.getElementById("email").value;
+      const password = document.getElementById("password").value;
+      const apiKey = document.getElementById("apiKey").value;
+
+      const res = await fetch(`${API}/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password, apiKey })
+      });
+
+      if (!res.ok) { alert("Login failed"); return; }
+      const data = await res.json();
+      token = data.token;
+      role = data.role;
+      document.getElementById("login").style.display = "none";
+      document.getElementById("app").style.display = "block";
+      if (["teacher","admin"].includes(role)) document.getElementById("teacherControls").style.display = "block";
+      loadPosts();
+    }
+
+    async function loadPosts() {
+      const res = await fetch(`${API}/posts`, { headers: { Authorization: "Bearer " + token } });
+      const posts = await res.json();
+      const container = document.getElementById("posts");
+      container.innerHTML = "";
+      posts.forEach(p => {
+        const div = document.createElement("div");
+        div.className = "post";
+        div.innerHTML = `<h4>${p.title}</h4><p>${p.content}</p>`;
+        if (p.attachment) {
+          if (p.paid) {
+            const btn = document.createElement("button");
+            btn.textContent = `Buy for $${(p.price_cents/100).toFixed(2)}`;
+            btn.onclick = () => buy(p.id);
+            div.appendChild(btn);
+          } else {
+            div.innerHTML += `<a href="http://localhost:3000/${p.attachment}" target="_blank">Download</a>`;
+          }
+        }
+        container.appendChild(div);
+      });
+    }
+
+    async function createPost() {
+      const title = document.getElementById("title").value;
+      const content = document.getElementById("content").value;
+      const file = document.getElementById("file").files[0];
+      const paid = document.getElementById("paid").checked;
+      const price_cents = parseInt(document.getElementById("price").value || "0");
+
+      const fd = new FormData();
+      fd.append("title", title);
+      fd.append("content", content);
+      fd.append("attachment", file);
+      fd.append("paid", paid);
+      fd.append("price_cents", price_cents);
+
+      await fetch(`${API}/posts`, { method: "POST", headers: { Authorization: "Bearer " + token }, body: fd });
+      loadPosts();
+    }
+
+    async function buy(post_id) {
+      const res = await fetch(`${API}/create-checkout-session`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+        body: JSON.stringify({ post_id })
+      });
+      const data = await res.json();
+      window.location = data.url;
+    }
+  </script>
+</body>
+</html>
